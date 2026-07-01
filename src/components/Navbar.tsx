@@ -19,7 +19,7 @@ interface Props {
 }
 
 export default function Navbar({ isInProject, onBackToProjects }: Props) {
-    const { currentStep, setStep, selectedTemplate, templateImages, globalPrompt, negativePrompt, aspectRatio, slides } =
+    const { currentStep, setStep, selectedTemplate, templateImages, globalPrompt, negativePrompt, aspectRatio, slides, sourceDoc } =
         usePresentationStore();
     const { activeProjectId, saveProject, updateProject } = useProjectStore();
     const { showToast } = useToast();
@@ -42,6 +42,7 @@ export default function Navbar({ isInProject, onBackToProjects }: Props) {
                 globalPrompt,
                 negativePrompt,
                 aspectRatio,
+                sourceDoc,
                 templateImages,
                 selectedTemplate,
                 slides,
@@ -64,6 +65,7 @@ export default function Navbar({ isInProject, onBackToProjects }: Props) {
             globalPrompt,
             negativePrompt,
             aspectRatio,
+            sourceDoc,
             templateImages,
             selectedTemplate,
             slides,

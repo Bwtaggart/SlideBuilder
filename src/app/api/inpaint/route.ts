@@ -4,7 +4,7 @@ import { extractGeminiErrorMessage } from '@/lib/geminiError';
 import { requireAuth } from '@/lib/requireAuth';
 
 export async function POST(req: NextRequest) {
-    const { error } = await requireAuth();
+    const { error, session } = await requireAuth();
     if (error) return error;
     try {
         const { imageBase64, maskBounds, prompt } = await req.json();
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        const ai = getGeminiClient();
+        const ai = getGeminiClient({ accessToken: session?.accessToken });
         // Convert percentage-based mask bounds to description for the model
         const { x, y, width, height } = maskBounds;
         const regionDesc = `The region to modify is approximately at position (${Math.round(x)}%, ${Math.round(y)}%) from the top-left, spanning ${Math.round(width)}% wide and ${Math.round(height)}% tall of the image.`;

@@ -3,7 +3,7 @@ import { getGeminiClient, TEXT_MODEL_ID } from '@/lib/gemini';
 import { requireAuth } from '@/lib/requireAuth';
 
 export async function POST(req: NextRequest) {
-    const { error } = await requireAuth();
+    const { error, session } = await requireAuth();
     if (error) return error;
     try {
         const { prompt, context } = await req.json();
@@ -66,7 +66,7 @@ Required language:
 - Do not include explanations or meta commentary.`,
         };
 
-        const ai = getGeminiClient();
+        const ai = getGeminiClient({ accessToken: session?.accessToken });
         const systemInstruction = `You are a deterministic prompt refiner for AI slide/image generation.
 
 Primary goal:

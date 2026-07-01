@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { Sparkles, MessageSquare, Loader2, Image as ImageIcon, Wand2, ShieldAlert } from 'lucide-react';
+import { Sparkles, MessageSquare, Loader2, Image as ImageIcon, Wand2, ShieldAlert, FileText, BookOpen } from 'lucide-react';
 import { usePresentationStore } from '@/store/presentationStore';
 import { useCostStore } from '@/store/costStore';
 import { useToast } from './Toast';
@@ -17,6 +17,7 @@ export default function SlideInspector() {
         updateSlide,
         insertSlidesAfter,
         selectedTemplate,
+        sourceDoc,
         globalPrompt,
         negativePrompt,
         setGlobalPrompt,
@@ -38,6 +39,7 @@ export default function SlideInspector() {
     const [isInpainting, setIsInpainting] = useState(false);
     const [variationCount, setVariationCount] = useState<1 | 2 | 3 | 4>(1);
     const [pendingMask, setPendingMask] = useState<BoundingBox | null>(null);
+    const [isDrafting, setIsDrafting] = useState(false);
 
     const handleMaskComplete = useCallback((box: BoundingBox) => {
         setPendingMask(box);
@@ -46,7 +48,7 @@ export default function SlideInspector() {
     // Non-blocking second-pass QA: inspect a rendered slide image for spelling,
     // legibility, and instruction-adherence issues and flag (never auto-fix) them.
     const runQaCheck = useCallback(
-        async (slideIndex: number, imageDataUrl: string, prompt: string) => {
+        async (slideIndex: number, imageDataUrl: string, prompt: string, sourceExcerpt?: string) => {
             try {
                 const res = await fetch('/api/qa-check', {
                     method: 'POST',
@@ -54,6 +56,7 @@ export default function SlideInspector() {
                     body: JSON.stringify({
                         imageBase64: imageDataUrl.replace(/^data:image\/\w+;base64,/, ''),
                         slidePrompt: prompt,
+                        sourceExcerpt,
                     }),
                 });
                 if (!res.ok) return;
@@ -62,6 +65,7 @@ export default function SlideInspector() {
                     ...(data.spellingIssues || []),
                     ...(data.legibilityIssues || []),
                     ...(data.instructionIssues || []),
+                    ...(data.groundingIssues || []),
                 ];
                 updateSlide(slideIndex, {
                     qa_passed: Boolean(data.passedQA),
@@ -80,6 +84,52 @@ export default function SlideInspector() {
     const slide = slides[activeSlideIndex];
     if (!slide) return null;
 
+    // Assemble the grounded-facts block sent to image generation: the reviewed text
+    // that must be rendered, plus the source excerpt it must not exceed.
+    const buildGroundedFacts = (s: Slide): string => {
+        if (!sourceDoc) return '';
+        const parts: string[] = [];
+        if (s.title?.trim()) parts.push(`Title: ${s.title.trim()}`);
+        if (s.subtitle?.trim()) parts.push(`Subtitle: ${s.subtitle.trim()}`);
+        const bl = (s.bullets || []).map((b) => b.trim()).filter(Boolean);
+        if (bl.length) parts.push(`Bullets:\n${bl.map((b) => `- ${b}`).join('\n')}`);
+        if (s.source_excerpt?.trim()) parts.push(`Source excerpt (do not state anything beyond this):\n${s.source_excerpt.trim()}`);
+        return parts.join('\n');
+    };
+
+    const handleDraftFromSource = async () => {
+        if (!sourceDoc?.text || isDrafting) return;
+        setIsDrafting(true);
+        try {
+            const res = await fetch('/api/draft-slide-prompt', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sourceText: sourceDoc.text,
+                    userHint: slide.local_prompt || undefined,
+                    existingPrompt: slide.local_prompt || undefined,
+                    aspectRatio,
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to draft from source');
+            updateSlide(activeSlideIndex, {
+                local_prompt: data.slidePrompt || slide.local_prompt,
+                title: data.title || '',
+                subtitle: data.subtitle || '',
+                bullets: Array.isArray(data.bullets) ? data.bullets : [],
+                source_excerpt: data.sourceExcerpt || '',
+            });
+            if (data.tokensUsed) addCost('gemini_text', data.tokensUsed);
+            showToast('success', 'Drafted from Source', 'Grounded prompt and text generated — review before generating the image.');
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'An error occurred';
+            showToast('error', 'Draft Failed', msg);
+        } finally {
+            setIsDrafting(false);
+        }
+    };
+
     const handleGenerateSlide = async () => {
         if (!selectedTemplate) return;
         setIsGeneratingSlide(true);
@@ -92,6 +142,7 @@ export default function SlideInspector() {
                 ? firstSlideImage.replace(/^data:image\/\w+;base64,/, '')
                 : undefined;
         const combinedPrompt = `${globalPrompt}. ${slide.local_prompt}`;
+        const groundedFacts = buildGroundedFacts(slide);
 
         try {
             const imageRequests = Array.from({ length: variationCount }, (_, index) =>
@@ -107,6 +158,7 @@ export default function SlideInspector() {
                         variationIndex: index + 1,
                         totalVariations: variationCount,
                         styleReferenceBase64,
+                        groundedFacts: groundedFacts || undefined,
                     }),
                 })
             );
@@ -183,7 +235,7 @@ export default function SlideInspector() {
             // Fire the second-pass QA check for each generated image (non-blocking).
             if (autoQaCheck) {
                 imagePayloads.forEach((imageUrl, i) => {
-                    void runQaCheck(activeSlideIndex + i, imageUrl, combinedPrompt);
+                    void runQaCheck(activeSlideIndex + i, imageUrl, combinedPrompt, slide.source_excerpt);
                 });
             }
 
@@ -279,14 +331,43 @@ export default function SlideInspector() {
 
                     {/* Concept Prompt */}
                     <div>
-                        <label className="label" htmlFor="slide-prompt">
-                            <MessageSquare size={12} style={{ display: 'inline', marginRight: 4, verticalAlign: 'middle' }} />
-                            Slide Concept Prompt
+                        <label className="label" htmlFor="slide-prompt" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span>
+                                <MessageSquare size={12} style={{ display: 'inline', marginRight: 4, verticalAlign: 'middle' }} />
+                                Slide Concept Prompt
+                            </span>
                             <PromptStrengthener
                                 value={slide.local_prompt}
                                 onResult={(v) => updateSlide(activeSlideIndex, { local_prompt: v })}
                                 context="slide concept prompt for a presentation slide image"
                             />
+                            {sourceDoc && (
+                                <button
+                                    type="button"
+                                    onClick={handleDraftFromSource}
+                                    disabled={isDrafting}
+                                    title={`Draft a grounded prompt from "${sourceDoc.name}"`}
+                                    style={{
+                                        marginLeft: 'auto',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                        fontSize: 11,
+                                        padding: '4px 9px',
+                                        borderRadius: 6,
+                                        cursor: isDrafting ? 'default' : 'pointer',
+                                        color: 'var(--color-accent-cyan)',
+                                        background: 'rgba(0,212,255,0.08)',
+                                        border: '1px solid rgba(0,212,255,0.22)',
+                                        opacity: isDrafting ? 0.6 : 1,
+                                    }}
+                                >
+                                    {isDrafting
+                                        ? <Loader2 size={12} style={{ animation: 'spin 0.8s linear infinite' }} />
+                                        : <BookOpen size={12} />}
+                                    Draft from source
+                                </button>
+                            )}
                         </label>
                         <textarea
                             id="slide-prompt"
@@ -297,6 +378,68 @@ export default function SlideInspector() {
                             style={{ minHeight: 100 }}
                         />
                     </div>
+
+                    {/* Grounded, reviewable text — rendered onto the slide; fact-check before generating */}
+                    {sourceDoc && (
+                        <div
+                            style={{
+                                border: '1px solid rgba(0,212,255,0.18)',
+                                borderRadius: 8,
+                                padding: 14,
+                                background: 'rgba(0,212,255,0.03)',
+                                display: 'grid',
+                                gap: 12,
+                            }}
+                        >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-text-secondary)' }}>
+                                <FileText size={12} style={{ color: 'var(--color-accent-cyan)' }} />
+                                Grounded content (rendered on the slide — review for accuracy)
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                                <div>
+                                    <label className="label" htmlFor="slide-title">Title</label>
+                                    <input
+                                        id="slide-title"
+                                        className="input-field"
+                                        value={slide.title}
+                                        onChange={(e) => updateSlide(activeSlideIndex, { title: e.target.value })}
+                                        placeholder="Slide title"
+                                        style={{ fontSize: 13 }}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="label" htmlFor="slide-subtitle">Subtitle</label>
+                                    <input
+                                        id="slide-subtitle"
+                                        className="input-field"
+                                        value={slide.subtitle}
+                                        onChange={(e) => updateSlide(activeSlideIndex, { subtitle: e.target.value })}
+                                        placeholder="Optional subtitle"
+                                        style={{ fontSize: 13 }}
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="label" htmlFor="slide-bullets">Bullets (one per line)</label>
+                                <textarea
+                                    id="slide-bullets"
+                                    className="textarea-field"
+                                    value={slide.bullets.join('\n')}
+                                    onChange={(e) => updateSlide(activeSlideIndex, { bullets: e.target.value.split('\n') })}
+                                    placeholder="Each line becomes a bullet — must be supported by the source"
+                                    style={{ minHeight: 74, fontSize: 13 }}
+                                />
+                            </div>
+                            {slide.source_excerpt && (
+                                <div>
+                                    <div className="label" style={{ marginBottom: 4 }}>Source excerpt (ground truth)</div>
+                                    <div style={{ fontSize: 12, color: 'var(--color-text-muted)', lineHeight: 1.6, whiteSpace: 'pre-wrap', maxHeight: 120, overflowY: 'auto', borderLeft: '2px solid rgba(0,212,255,0.3)', paddingLeft: 10 }}>
+                                        {slide.source_excerpt}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 16, alignItems: 'end' }}>
                         <div>

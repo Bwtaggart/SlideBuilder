@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback } from 'react';
-import { Sparkles, Wand2, ShieldAlert, Upload, Image as ImageIcon } from 'lucide-react';
+import { Sparkles, Wand2, ShieldAlert, Upload, Image as ImageIcon, FileText, X } from 'lucide-react';
 import { usePresentationStore } from '@/store/presentationStore';
 import { useCostStore } from '@/store/costStore';
 import { useToast } from './Toast';
@@ -29,6 +29,9 @@ export default function GlobalRulesStep() {
         setIsGeneratingTemplates,
         isGeneratingTemplates,
         setStep,
+        updateSlide,
+        sourceDoc,
+        setSourceDoc,
     } = usePresentationStore();
     const { addCost } = useCostStore();
     const { showToast } = useToast();
@@ -36,8 +39,10 @@ export default function GlobalRulesStep() {
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [isDragOver, setIsDragOver] = useState(false);
     const [uploadedPreview, setUploadedPreview] = useState<string | null>(null);
+    const [isIngesting, setIsIngesting] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const directUploadRef = useRef<HTMLInputElement>(null);
+    const sourceUploadRef = useRef<HTMLInputElement>(null);
 
     const handleGenerate = async () => {
         if (!globalPrompt.trim()) {
@@ -125,6 +130,8 @@ export default function GlobalRulesStep() {
             const template = { id: templateId, base64: base64.replace(/^data:[^;]+;base64,/, '') };
             setTemplateImages([template]);
             setSelectedTemplate(template);
+            // Drop the uploaded image straight onto the first slide as its background.
+            updateSlide(0, { image_url: base64 });
 
             addCost('gemini_text', Number(data.tokensUsed) || 500);
             showToast('success', 'Template Analyzed', `Style learned from "${file.name}". Prompts auto-generated.`);
@@ -140,7 +147,7 @@ export default function GlobalRulesStep() {
         } finally {
             setIsAnalyzing(false);
         }
-    }, [setGlobalPrompt, setNegativePrompt, setTemplateImages, setSelectedTemplate, setStep, addCost, showToast]);
+    }, [setGlobalPrompt, setNegativePrompt, setTemplateImages, setSelectedTemplate, setStep, updateSlide, addCost, showToast]);
 
     const handleDrop = useCallback((e: React.DragEvent) => {
         e.preventDefault();
@@ -166,12 +173,12 @@ export default function GlobalRulesStep() {
             return;
         }
 
-        const base64 = await new Promise<string>((resolve, reject) => {
+        const { base64, dataUrl } = await new Promise<{ base64: string; dataUrl: string }>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => {
                 const result = reader.result as string;
                 const idx = result.indexOf(',');
-                resolve(idx >= 0 ? result.substring(idx + 1) : result);
+                resolve({ base64: idx >= 0 ? result.substring(idx + 1) : result, dataUrl: result });
             };
             reader.onerror = reject;
             reader.readAsDataURL(file);
@@ -181,10 +188,12 @@ export default function GlobalRulesStep() {
         const template = { id: templateId, base64 };
         setTemplateImages([template]);
         setSelectedTemplate(template);
+        // Drop the uploaded image straight onto the first slide as its background.
+        updateSlide(0, { image_url: dataUrl });
         await putTemplate({ id: templateId, base64, createdAt: Date.now() });
-        showToast('success', 'Template Uploaded', `"${file.name}" set as background template.`);
+        showToast('success', 'Template Uploaded', `"${file.name}" is now the background of slide 1.`);
         setTimeout(() => setStep(3), 400);
-    }, [setTemplateImages, setSelectedTemplate, setStep, showToast]);
+    }, [setTemplateImages, setSelectedTemplate, setStep, updateSlide, showToast]);
 
     const handleStartBlank = () => {
         const blankTemplate = createBlankTemplate(aspectRatio);
@@ -192,6 +201,62 @@ export default function GlobalRulesStep() {
         setSelectedTemplate(blankTemplate);
         setStep(3);
     };
+
+    const handleSourceUpload = useCallback(async (file: File) => {
+        const lower = file.name.toLowerCase();
+        const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+        const isMd = lower.endsWith('.md') || lower.endsWith('.markdown') || file.type === 'text/markdown';
+        const isTxt = lower.endsWith('.txt') || file.type === 'text/plain';
+        if (!isPdf && !isMd && !isTxt) {
+            showToast('error', 'Unsupported File', 'Upload a .md, .txt, or .pdf document.');
+            return;
+        }
+        if (file.size > 15 * 1024 * 1024) {
+            showToast('error', 'File Too Large', 'Please upload a document under 15MB.');
+            return;
+        }
+        setIsIngesting(true);
+        try {
+            let text = '';
+            if (isPdf) {
+                // PDFs are parsed by Gemini natively; markdown/text is read in-browser.
+                const base64 = await new Promise<string>((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        const result = reader.result as string;
+                        const idx = result.indexOf(',');
+                        resolve(idx >= 0 ? result.substring(idx + 1) : result);
+                    };
+                    reader.onerror = reject;
+                    reader.readAsDataURL(file);
+                });
+                const res = await fetch('/api/extract-document', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fileName: file.name, fileType: 'pdf', pdfBase64: base64 }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to read PDF');
+                text = data.text;
+                if (data.tokensUsed) addCost('gemini_text', data.tokensUsed);
+            } else {
+                text = await file.text();
+            }
+            if (!text.trim()) throw new Error('No text found in the document.');
+            setSourceDoc({
+                id: `src-${Date.now()}`,
+                name: file.name,
+                fileType: isPdf ? 'pdf' : isMd ? 'md' : 'txt',
+                text,
+            });
+            showToast('success', 'Source Added', `"${file.name}" is now grounding this deck.`);
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Failed to add source';
+            showToast('error', 'Source Failed', msg);
+        } finally {
+            setIsIngesting(false);
+        }
+    }, [addCost, setSourceDoc, showToast]);
 
     return (
         <div style={{ maxWidth: 720, margin: '0 auto', padding: '48px 24px', animation: 'fade-in 0.4s ease-out' }}>
@@ -416,6 +481,101 @@ export default function GlobalRulesStep() {
                         </button>
                     ))}
                 </div>
+            </div>
+
+            {/* ─── Source Material (grounding) ─── */}
+            <div style={{ marginBottom: 32 }}>
+                <label className="label">
+                    <FileText size={12} style={{ display: 'inline', marginRight: 4, verticalAlign: 'middle' }} />
+                    Source Material <span style={{ color: 'var(--color-text-muted)', fontWeight: 400, textTransform: 'none' }}>(optional — grounds slide text &amp; the assistant)</span>
+                </label>
+                {sourceDoc ? (
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '14px 16px',
+                            borderRadius: 10,
+                            border: '1px solid rgba(0,212,255,0.25)',
+                            background: 'rgba(0,212,255,0.05)',
+                        }}
+                    >
+                        <FileText size={18} style={{ color: 'var(--color-accent-cyan)', flexShrink: 0 }} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {sourceDoc.name}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                                Grounded ✓ · {sourceDoc.fileType.toUpperCase()} · ~{Math.max(1, Math.round(sourceDoc.text.length / 1000))}k chars
+                            </div>
+                        </div>
+                        <button
+                            onClick={() => setSourceDoc(null)}
+                            title="Remove source"
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: 28,
+                                height: 28,
+                                borderRadius: 6,
+                                border: '1px solid var(--color-border-default)',
+                                background: 'transparent',
+                                color: 'var(--color-text-muted)',
+                                cursor: 'pointer',
+                                flexShrink: 0,
+                            }}
+                        >
+                            <X size={14} />
+                        </button>
+                    </div>
+                ) : (
+                    <div
+                        onClick={() => !isIngesting && sourceUploadRef.current?.click()}
+                        style={{
+                            border: '2px dashed var(--color-border-default)',
+                            borderRadius: 12,
+                            padding: '24px',
+                            textAlign: 'center',
+                            cursor: isIngesting ? 'wait' : 'pointer',
+                            background: 'var(--color-bg-secondary)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                        }}
+                    >
+                        {isIngesting ? (
+                            <>
+                                <div className="spinner" style={{ width: 22, height: 22, borderWidth: 2 }} />
+                                <span style={{ color: 'var(--color-accent-cyan)', fontSize: 13, fontWeight: 500 }}>Reading document…</span>
+                            </>
+                        ) : (
+                            <>
+                                <FileText size={26} style={{ color: 'var(--color-text-muted)' }} />
+                                <p style={{ color: 'var(--color-text-secondary)', fontSize: 14, margin: 0 }}>
+                                    Upload a <span style={{ color: 'var(--color-accent-cyan)' }}>.md, .txt, or .pdf</span> to ground your slides
+                                </p>
+                                <p style={{ color: 'var(--color-text-muted)', fontSize: 12, margin: 0 }}>
+                                    Slides &amp; the assistant will use only facts from this document
+                                </p>
+                            </>
+                        )}
+                    </div>
+                )}
+                <input
+                    ref={sourceUploadRef}
+                    type="file"
+                    accept=".md,.markdown,.txt,.pdf,text/markdown,text/plain,application/pdf"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleSourceUpload(file);
+                        e.target.value = '';
+                    }}
+                />
             </div>
 
             {/* Error */}

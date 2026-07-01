@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { getAllProjects, putProject, deleteProjectFromDB } from '@/lib/idb';
-import type { Slide, AspectRatio, TemplateImage } from '@/lib/types';
+import type { Slide, AspectRatio, TemplateImage, SourceDocument } from '@/lib/types';
 
 export interface SavedProject {
     id: string;
@@ -10,6 +10,8 @@ export interface SavedProject {
     globalPrompt: string;
     negativePrompt: string;
     aspectRatio: AspectRatio;
+    /** Deck-level grounding document (null if the deck isn't grounded) */
+    sourceDoc: SourceDocument | null;
     templateImages: TemplateImage[];
     selectedTemplate: TemplateImage | null;
     slides: Slide[];
@@ -80,6 +82,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
             globalPrompt: data.globalPrompt,
             negativePrompt: data.negativePrompt,
             aspectRatio: data.aspectRatio,
+            sourceDoc: data.sourceDoc ?? null,
             templateImages: data.templateImages,
             selectedTemplate: data.selectedTemplate,
             slides: data.slides,

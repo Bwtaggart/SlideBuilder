@@ -3,7 +3,7 @@ import { getGeminiClient, TEXT_MODEL_ID } from '@/lib/gemini';
 import { requireAuth } from '@/lib/requireAuth';
 
 export async function POST(req: NextRequest) {
-    const { error } = await requireAuth();
+    const { error, session } = await requireAuth();
     if (error) return error;
     try {
         const { slideConceptPrompt } = await req.json();
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        const ai = getGeminiClient();
+        const ai = getGeminiClient({ accessToken: session?.accessToken });
         const response = await ai.models.generateContent({
             model: TEXT_MODEL_ID,
             contents: `You are a presentation coach. Given this slide concept, generate exactly 3 concise speaker notes bullet points meant to be read aloud during a presentation. Keep each bullet to 1-2 sentences maximum. Be conversational but professional.

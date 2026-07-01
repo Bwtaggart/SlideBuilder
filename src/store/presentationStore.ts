@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Slide, AspectRatio, TemplateImage, ChatMessage, WizardStep } from '@/lib/types';
+import type { Slide, AspectRatio, TemplateImage, ChatMessage, WizardStep, SourceDocument } from '@/lib/types';
 
 function generateId(): string {
     return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -24,6 +24,10 @@ interface PresentationState {
     setMatchFirstSlideStyle: (v: boolean) => void;
     setAutoQaCheck: (v: boolean) => void;
 
+    // Source Material (deck-level grounding document)
+    sourceDoc: SourceDocument | null;
+    setSourceDoc: (doc: SourceDocument | null) => void;
+
     // Templates (Step 2)
     templateImages: TemplateImage[];
     selectedTemplate: TemplateImage | null;
@@ -44,10 +48,15 @@ interface PresentationState {
     reorderSlides: (fromIndex: number, toIndex: number) => void;
     setIsGeneratingSlide: (v: boolean) => void;
 
-    // Refinement Chat
+    // Refinement Chat (per-slide, image refinement)
     chatMessages: ChatMessage[];
     addChatMessage: (message: ChatMessage) => void;
     clearChat: () => void;
+
+    // Grounded assistant (deck-level, text Q&A over the Source Material)
+    assistantMessages: ChatMessage[];
+    addAssistantMessage: (message: ChatMessage) => void;
+    clearAssistant: () => void;
 
     // Export
     pptxExportMode: 'image' | 'hybrid_editable';
@@ -87,6 +96,10 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
     autoQaCheck: true,
     setMatchFirstSlideStyle: (v) => set({ matchFirstSlideStyle: v }),
     setAutoQaCheck: (v) => set({ autoQaCheck: v }),
+
+    // Source Material
+    sourceDoc: null,
+    setSourceDoc: (doc) => set({ sourceDoc: doc }),
 
     // Templates
     templateImages: [],
@@ -169,6 +182,12 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
         set({ chatMessages: [...get().chatMessages, message] }),
     clearChat: () => set({ chatMessages: [] }),
 
+    // Grounded assistant
+    assistantMessages: [],
+    addAssistantMessage: (message) =>
+        set({ assistantMessages: [...get().assistantMessages, message] }),
+    clearAssistant: () => set({ assistantMessages: [] }),
+
     // Reset
     resetPresentation: () =>
         set({
@@ -176,10 +195,12 @@ export const usePresentationStore = create<PresentationState>((set, get) => ({
             globalPrompt: '',
             negativePrompt: '',
             aspectRatio: '16:9',
+            sourceDoc: null,
             templateImages: [],
             selectedTemplate: null,
             slides: [initialSlide()],
             activeSlideIndex: 0,
             chatMessages: [],
+            assistantMessages: [],
         }),
 }));

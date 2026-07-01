@@ -8,7 +8,7 @@ import { putTemplate } from '@/lib/idb';
 import { useToast } from './Toast';
 
 export default function TemplateGallery() {
-    const { templateImages, selectedTemplate, setSelectedTemplate, setTemplateImages, setStep, aspectRatio } = usePresentationStore();
+    const { templateImages, selectedTemplate, setSelectedTemplate, setTemplateImages, setStep, aspectRatio, updateSlide } = usePresentationStore();
     const { showToast } = useToast();
     const blankTemplate = createBlankTemplate(aspectRatio);
     const uploadRef = useRef<HTMLInputElement>(null);
@@ -23,12 +23,12 @@ export default function TemplateGallery() {
         const file = e.target.files?.[0];
         if (!file) return;
         e.target.value = '';
-        const base64 = await new Promise<string>((resolve, reject) => {
+        const { base64, dataUrl } = await new Promise<{ base64: string; dataUrl: string }>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => {
                 const result = reader.result as string;
                 const idx = result.indexOf(',');
-                resolve(idx >= 0 ? result.substring(idx + 1) : result);
+                resolve({ base64: idx >= 0 ? result.substring(idx + 1) : result, dataUrl: result });
             };
             reader.onerror = reject;
             reader.readAsDataURL(file);
@@ -37,9 +37,11 @@ export default function TemplateGallery() {
         const newTemplate = { id, base64 };
         setTemplateImages([...templateImages, newTemplate]);
         setSelectedTemplate(newTemplate);
+        // Drop the uploaded image straight onto the first slide as its background.
+        updateSlide(0, { image_url: dataUrl });
         await putTemplate({ id, base64, createdAt: Date.now() });
-        showToast('success', 'Template Uploaded', `"${file.name}" added as a template.`);
-    }, [templateImages, setTemplateImages, setSelectedTemplate, showToast]);
+        showToast('success', 'Template Uploaded', `"${file.name}" is now the background of slide 1.`);
+    }, [templateImages, setTemplateImages, setSelectedTemplate, updateSlide, showToast]);
 
     return (
         <div style={{ maxWidth: 800, margin: '0 auto', padding: '48px 24px', animation: 'fade-in 0.4s ease-out' }}>

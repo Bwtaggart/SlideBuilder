@@ -50,6 +50,7 @@ export default function ProjectManager({ onOpenProject }: Props) {
             globalPrompt: project.globalPrompt,
             negativePrompt: project.negativePrompt,
             aspectRatio: project.aspectRatio,
+            sourceDoc: project.sourceDoc ?? null,
             templateImages: project.templateImages,
             selectedTemplate: project.selectedTemplate,
             slides: project.slides,
@@ -135,6 +136,7 @@ export default function ProjectManager({ onOpenProject }: Props) {
 
         return {
             ...p,
+            sourceDoc: p.sourceDoc ?? null,
             selectedTemplate: p.selectedTemplate || null,
             templateImages: p.templateImages,
             slides: p.slides,

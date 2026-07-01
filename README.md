@@ -30,10 +30,14 @@ Create a `.env.local` file from `.env.example`:
 cp .env.example .env.local
 ```
 
-### AI access (required — pick one)
+### AI access (required)
 
-- `GEMINI_API_KEY`: Gemini API key. Used by all AI API routes. Simplest for local dev.
-- _or_ `GOOGLE_CLOUD_PROJECT` (+ optional `GOOGLE_CLOUD_LOCATION`, default `us-central1`): use Vertex AI via Application Default Credentials instead of an API key.
+Gemini runs on Vertex AI and is authenticated with the **logged-in Google user's OAuth
+token**. The OAuth consent requests the `cloud-platform` scope, and the signed-in account
+must have Vertex AI access on the project below.
+
+- `GOOGLE_CLOUD_PROJECT` (required, + optional `GOOGLE_CLOUD_LOCATION`, default `us-central1`): the project all Gemini image/text calls run under.
+- `GEMINI_API_KEY` (optional): fallback used only when there is no logged-in user (e.g. `SKIP_AUTH=true` local dev). If unset in that case, Application Default Credentials are used.
 
 ### Authentication
 
@@ -48,10 +52,10 @@ When `SKIP_AUTH` is not set, configure OAuth:
 - `NEXTAUTH_SECRET` (generate with `openssl rand -base64 32`)
 - `NEXTAUTH_URL` (e.g. `http://localhost:4040`)
 
-### Model overrides (optional)
+### Models
 
-- `IMAGE_MODEL_ID`: image generation model (default: `gemini-3-pro-image-preview`). Used by slide/template generation, inpaint, and refine.
-- `TEXT_MODEL_ID`: text/vision model (default: `gemini-2.5-flash`). Used by template analysis, the QA check, speaker notes, and prompt strengthening.
+- Images are **locked to Gemini 3.1 Flash-Lite Image** (`gemini-3.1-flash-lite-image`) — used by slide/template generation, inpaint, and refine. There is no override.
+- `TEXT_MODEL_ID` (optional): text/vision model (default: `gemini-2.5-flash`). Used by template analysis, the QA check, speaker notes, and prompt strengthening.
 
 ### Future usage/cost storage (optional)
 
@@ -82,12 +86,12 @@ For a quick local run without setting up OAuth, put `SKIP_AUTH=true` and `GEMINI
 
 ## Models
 
-| Purpose | Default model | Routes |
+| Purpose | Model | Routes |
 | --- | --- | --- |
-| Image | `gemini-3-pro-image-preview` | `generate-slide`, `generate-templates`, `inpaint`, `refine` |
-| Text / vision | `gemini-2.5-flash` | `analyze-template`, `qa-check`, `generate-notes`, `strengthen-prompt` |
+| Image | `gemini-3.1-flash-lite-image` (Gemini 3.1 Flash-Lite Image, locked) | `generate-slide`, `generate-templates`, `inpaint`, `refine` |
+| Text / vision | `gemini-2.5-flash` (default) | `analyze-template`, `qa-check`, `generate-notes`, `strengthen-prompt` |
 
-Both are overridable via `IMAGE_MODEL_ID` / `TEXT_MODEL_ID`.
+The image model is fixed; only the text model is overridable via `TEXT_MODEL_ID`.
 
 ## Notes
 

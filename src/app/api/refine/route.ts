@@ -4,10 +4,10 @@ import { extractGeminiErrorMessage } from '@/lib/geminiError';
 import { requireAuth } from '@/lib/requireAuth';
 
 export async function POST(req: NextRequest) {
-    const { error } = await requireAuth();
+    const { error, session } = await requireAuth();
     if (error) return error;
     try {
-        const { currentImageBase64, chatHistory, newMessage } = await req.json();
+        const { currentImageBase64, chatHistory, newMessage, sourceExcerpt } = await req.json();
 
         if (!currentImageBase64 || !newMessage) {
             return NextResponse.json(
@@ -16,7 +16,14 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        const ai = getGeminiClient();
+        const hasSource = typeof sourceExcerpt === 'string' && sourceExcerpt.trim().length > 0;
+        const groundingRule = hasSource
+            ? `\n\nGrounding rule (mandatory):
+- Any text/facts on the slide must stay consistent with this source material. Do not introduce names, numbers, dates, or claims that are not in it, and do not contradict it.
+Source material:\n"""\n${sourceExcerpt.trim()}\n"""`
+            : '';
+
+        const ai = getGeminiClient({ accessToken: session?.accessToken });
         // Build conversational context
         let contextPrompt = '';
         if (chatHistory && chatHistory.length > 0) {
@@ -43,7 +50,7 @@ Text quality rule:
 User request: "${newMessage}".
 Edit the image accordingly while maintaining style and quality.
 Semantic-masking rule: preserve all unchanged regions pixel-consistently and only modify areas required by the request.
-Describe what changes you made.`,
+Describe what changes you made.${groundingRule}`,
             },
             {
                 inlineData: {

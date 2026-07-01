@@ -4,6 +4,7 @@ import { useState, useRef, useCallback } from 'react';
 import { Plus, Trash2, GripVertical, Image as ImageIcon, ChevronUp, ChevronDown } from 'lucide-react';
 import { usePresentationStore } from '@/store/presentationStore';
 import SlideInspector from './SlideInspector';
+import GroundedAssistant from './GroundedAssistant';
 import ExportBar from './ExportBar';
 
 /** Where the active selection should land after a slide moves from `from` to `to`. */
@@ -354,6 +355,9 @@ export default function SlideBuilder() {
             {/* ─── Right Pane: Inspector ─── */}
             <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
                 <SlideInspector />
+                <div style={{ maxWidth: 1240, margin: '0 auto' }}>
+                    <GroundedAssistant />
+                </div>
                 <ExportBar />
             </div>
         </div>

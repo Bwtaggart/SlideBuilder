@@ -8,7 +8,7 @@ import { useToast } from './Toast';
 import type { ChatMessage } from '@/lib/types';
 
 export default function RefinementChat() {
-    const { chatMessages, addChatMessage, slides, activeSlideIndex, updateSlide } = usePresentationStore();
+    const { chatMessages, addChatMessage, slides, activeSlideIndex, updateSlide, sourceDoc } = usePresentationStore();
     const { addCost } = useCostStore();
     const { showToast } = useToast();
     const [message, setMessage] = useState('');
@@ -43,6 +43,8 @@ export default function RefinementChat() {
                     currentImageBase64: currentSlide.image_url.replace(/^data:image\/\w+;base64,/, ''),
                     chatHistory: chatMessages.map(m => ({ role: m.role, content: m.content })),
                     newMessage: message,
+                    // Keep image edits consistent with the deck's grounding material.
+                    sourceExcerpt: currentSlide.source_excerpt || sourceDoc?.text || undefined,
                 }),
             });
 

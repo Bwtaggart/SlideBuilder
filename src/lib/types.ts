@@ -36,9 +36,21 @@ export interface Slide {
   bullets: string[];
   image_url: string;
   speaker_notes: string;
+  // Grounding: the excerpt of the deck's Source Material this slide is based on.
+  // Used to constrain image generation and to fact-check the slide in QA.
+  source_excerpt?: string;
   // Optional QA results from the post-generation second-pass check.
   qa_passed?: boolean;
   qa_issues?: string[];
+}
+
+// A deck-level grounding document uploaded by the user. Its extracted text is the
+// source of truth for per-slide prompt drafting, image grounding, and the chatbots.
+export interface SourceDocument {
+  id: string;
+  name: string;
+  fileType: 'md' | 'pdf' | 'txt';
+  text: string;
 }
 
 // ─── App Types ─────────────────────────────────────────────────────

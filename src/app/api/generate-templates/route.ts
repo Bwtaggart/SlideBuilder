@@ -4,7 +4,7 @@ import { extractGeminiErrorMessage } from '@/lib/geminiError';
 import { requireAuth } from '@/lib/requireAuth';
 
 export async function POST(req: NextRequest) {
-    const { error } = await requireAuth();
+    const { error, session } = await requireAuth();
     if (error) return error;
     try {
         const { globalPrompt, negativePrompt, aspectRatio } = await req.json();
@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'Global prompt is required' }, { status: 400 });
         }
 
-        const ai = getGeminiClient();
+        const ai = getGeminiClient({ accessToken: session?.accessToken });
         // Generate 4 template variations with slightly different prompts
         const variations = [
             `Create a professional presentation slide template. ${globalPrompt}. Clean layout with space for title and content. Variation 1: emphasize bold geometric shapes.${negativePrompt ? ` Avoid: ${negativePrompt}` : ''}`,

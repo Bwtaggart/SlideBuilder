@@ -5,7 +5,7 @@ import { BLANK_TEMPLATE_ID } from '@/lib/template';
 import { requireAuth } from '@/lib/requireAuth';
 
 export async function POST(req: NextRequest) {
-    const { error } = await requireAuth();
+    const { error, session } = await requireAuth();
     if (error) return error;
     try {
         const {
@@ -18,7 +18,9 @@ export async function POST(req: NextRequest) {
             totalVariations,
             reservedZones,
             styleReferenceBase64,
+            groundedFacts,
         } = await req.json();
+        const hasGroundedFacts = typeof groundedFacts === 'string' && groundedFacts.trim().length > 0;
         const hasStyleReference = typeof styleReferenceBase64 === 'string' && styleReferenceBase64.length > 0;
         const isBlankTemplate = templateId === BLANK_TEMPLATE_ID;
 
@@ -92,6 +94,13 @@ ${parsedZones.map((z: { xPct: number; yPct: number; widthPct: number; heightPct:
 }).join('\n')}`
                 : '';
 
+            const groundedFactsInstruction = hasGroundedFacts
+                ? `
+Grounded facts (CRITICAL — highest content priority):
+The text rendered on this slide MUST come only from the facts below, taken verbatim from the user's source material. Do NOT invent, alter, round, or add any names, numbers, dates, or claims beyond these. If a heading/label is needed that isn't below, keep it generic rather than fabricating specifics.
+${groundedFacts.trim()}`
+                : '';
+
             const templateInstruction = isBlankTemplate
                 ? `Create a professional presentation slide from a blank canvas.
 
@@ -120,6 +129,7 @@ Deck style reference (HIGH priority — visual consistency across the deck):
 ${styleReferenceInstruction}
 
 ${typographyRules}
+${groundedFactsInstruction}
 ${variationInstruction}
 ${reservedZonesInstruction}
 
@@ -166,7 +176,7 @@ Negative constraints: ${mergedNegativePrompt}.`;
                 });
             }
 
-            const ai = getGeminiClient();
+            const ai = getGeminiClient({ accessToken: session?.accessToken });
             const response = await ai.models.generateContent({
                 model: IMAGE_MODEL_ID,
                 contents: prompt,

@@ -16,7 +16,7 @@ import { setIdbUserId } from '@/lib/idb';
  */
 function useAutoSave() {
   const { activeProjectId, updateProject } = useProjectStore();
-  const { globalPrompt, negativePrompt, aspectRatio, templateImages, selectedTemplate, slides } =
+  const { globalPrompt, negativePrompt, aspectRatio, sourceDoc, templateImages, selectedTemplate, slides } =
     usePresentationStore();
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const prevDataRef = useRef<string>('');
@@ -28,12 +28,13 @@ function useAutoSave() {
       globalPrompt,
       negativePrompt,
       aspectRatio,
+      sourceDoc,
       templateImages,
       selectedTemplate,
       slides,
       thumbnailUrl: thumbnail,
     });
-  }, [activeProjectId, globalPrompt, negativePrompt, aspectRatio, templateImages, selectedTemplate, slides, updateProject]);
+  }, [activeProjectId, globalPrompt, negativePrompt, aspectRatio, sourceDoc, templateImages, selectedTemplate, slides, updateProject]);
 
   useEffect(() => {
     if (!activeProjectId) return;
@@ -43,12 +44,17 @@ function useAutoSave() {
       globalPrompt,
       negativePrompt,
       aspectRatio,
+      sourceDoc,
       templateImages,
       selectedTemplate,
       slides: slides.map((s) => ({
         slide_id: s.slide_id,
         slide_index: s.slide_index,
         local_prompt: s.local_prompt,
+        title: s.title,
+        subtitle: s.subtitle,
+        bullets: s.bullets,
+        source_excerpt: s.source_excerpt,
         image_url: s.image_url,
         speaker_notes: s.speaker_notes,
       })),
@@ -67,7 +73,7 @@ function useAutoSave() {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [activeProjectId, globalPrompt, negativePrompt, aspectRatio, templateImages, selectedTemplate, slides, doSave]);
+  }, [activeProjectId, globalPrompt, negativePrompt, aspectRatio, sourceDoc, templateImages, selectedTemplate, slides, doSave]);
 }
 
 export default function Home() {

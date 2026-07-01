@@ -8,7 +8,7 @@ import { requireAuth } from '@/lib/requireAuth';
  * and returns auto-generated prompts describing the slide's style.
  */
 export async function POST(req: NextRequest) {
-    const { error } = await requireAuth();
+    const { error, session } = await requireAuth();
     if (error) return error;
     try {
         const { imageBase64, mimeType } = await req.json();
@@ -45,7 +45,7 @@ Rules:
             }
         }
 
-        const ai = getGeminiClient();
+        const ai = getGeminiClient({ accessToken: session?.accessToken });
         const response = await ai.models.generateContent({
             model: TEXT_MODEL_ID,
             contents: [
